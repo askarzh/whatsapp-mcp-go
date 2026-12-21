@@ -591,11 +591,7 @@ func handleMessage(client *whatsmeow.Client, messageStore *MessageStore, msg *ev
 			direction = "→"
 		}
 
-		if mediaType != "" {
-			slog.Info("message", "ts", timestamp, "direction", direction, "sender", sender, "media_type", mediaType, "filename", filename, "content", content)
-		} else if content != "" {
-			slog.Info("message", "ts", timestamp, "direction", direction, "sender", sender, "content", content)
-		}
+		slog.Info("message", "ts", timestamp, "direction", direction, "media_type", mediaType)
 	}
 }
 
@@ -1387,7 +1383,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 	var existingName string
 	err := messageStore.db.QueryRow("SELECT name FROM chats WHERE jid = "+placeholder(1), chatJID).Scan(&existingName)
 	if err == nil && existingName != "" {
-		logger.Infof("Using existing chat name for %s: %s", chatJID, existingName)
+		logger.Debugf("Using existing chat name for %s: %s", chatJID, existingName)
 		return existingName
 	}
 
@@ -1411,7 +1407,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 			}
 		}
 
-		logger.Infof("Using group name: %s", name)
+		logger.Debugf("Using group name: %s", name)
 	} else {
 		logger.Infof("Getting name for contact: %s", chatJID)
 
@@ -1426,7 +1422,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 			name = jid.User
 		}
 
-		logger.Infof("Using contact name: %s", name)
+		logger.Debugf("Using contact name: %s", name)
 	}
 
 	return name
@@ -1494,8 +1490,6 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 					mediaType, filename, url, mediaKey, fileSHA256, fileEncSHA256, fileLength = extractMediaInfo(msg.Message.Message)
 				}
 
-				logger.Infof("Message content: %v, Media Type: %v", content, mediaType)
-
 				if content == "" && mediaType == "" {
 					continue
 				}
@@ -1553,13 +1547,6 @@ func handleHistorySync(client *whatsmeow.Client, messageStore *MessageStore, his
 					logger.Warnf("Failed to store history message: %v", err)
 				} else {
 					syncedCount++
-					if mediaType != "" {
-						logger.Infof("Stored message: [%s] %s -> %s: [%s: %s] %s",
-							timestamp.Format("2006-01-02 15:04:05"), sender, chatJID, mediaType, filename, content)
-					} else {
-						logger.Infof("Stored message: [%s] %s -> %s: %s",
-							timestamp.Format("2006-01-02 15:04:05"), sender, chatJID, content)
-					}
 				}
 			}
 		}
