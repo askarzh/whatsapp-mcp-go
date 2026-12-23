@@ -14,6 +14,13 @@ var personalDataNames = map[string]bool{
 	"filename":     true,
 	"name":         true,
 	"existingName": true,
+	"message":      true,
+	"resp":         true,
+	"chatJID":      true,
+	"absPath":      true,
+	"Message":      true,
+	"MediaPath":    true,
+	"Recipient":    true,
 }
 
 var infoLogCalls = map[string]bool{
@@ -41,9 +48,9 @@ func TestInfoLogsCarryNoMessageData(t *testing.T) {
 			return true
 		}
 		for _, argument := range call.Args {
-			if identifier, ok := argument.(*ast.Ident); ok && personalDataNames[identifier.Name] {
+			if name := loggedValueName(argument); personalDataNames[name] {
 				t.Errorf("%s: %s.%s logs %q at info level",
-					fileSet.Position(call.Pos()), receiver.Name, selector.Sel.Name, identifier.Name)
+					fileSet.Position(call.Pos()), receiver.Name, selector.Sel.Name, name)
 			}
 			if literal, ok := argument.(*ast.BasicLit); ok && strings.Contains(literal.Value, "Message content") {
 				t.Errorf("%s: logs message content at info level", fileSet.Position(call.Pos()))
@@ -51,4 +58,14 @@ func TestInfoLogsCarryNoMessageData(t *testing.T) {
 		}
 		return true
 	})
+}
+
+func loggedValueName(argument ast.Expr) string {
+	switch value := argument.(type) {
+	case *ast.Ident:
+		return value.Name
+	case *ast.SelectorExpr:
+		return value.Sel.Name
+	}
+	return ""
 }

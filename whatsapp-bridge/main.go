@@ -374,7 +374,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, recipient string, message str
 			return "", time.Time{}, fmt.Errorf("error uploading media: %v", err)
 		}
 
-		slog.Info("media uploaded", "response", resp)
+		slog.Info("media uploaded", "bytes", len(mediaData))
 
 		switch mediaType {
 		case whatsmeow.MediaImage:
@@ -771,7 +771,7 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 		return false, "", "", "", fmt.Errorf("%w: no keys stored for this message", errMediaGone)
 	}
 
-	slog.Info("attempting to download media", "message_id", messageID, "chat_jid", chatJID)
+	slog.Info("attempting to download media", "message_id", messageID)
 
 	directPath := extractDirectPathFromURL(url)
 
@@ -810,7 +810,7 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 		return false, "", "", "", fmt.Errorf("failed to save media file: %v", err)
 	}
 
-	slog.Info("successfully downloaded media", "media_type", mediaType, "path", absPath, "bytes", len(mediaData))
+	slog.Info("successfully downloaded media", "media_type", mediaType, "bytes", len(mediaData))
 	return true, mediaType, filename, absPath, nil
 }
 
@@ -912,7 +912,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, cfg *
 			}
 		}
 
-		slog.Info("received request to send message", "message", req.Message, "media_path", req.MediaPath)
+		slog.Info("received request to send message", "has_text", req.Message != "", "has_media", req.MediaPath != "")
 
 		_, _, err := sendWhatsAppMessage(client, req.Recipient, req.Message, req.MediaPath)
 		success := err == nil
@@ -920,7 +920,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, cfg *
 		if err != nil {
 			message = err.Error()
 		}
-		slog.Info("message sent", "success", success, "message", message)
+		slog.Info("send request finished", "success", success)
 		w.Header().Set("Content-Type", "application/json")
 
 		if !success {
@@ -1390,7 +1390,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 	var name string
 
 	if jid.Server == "g.us" {
-		logger.Infof("Getting name for group: %s", chatJID)
+		logger.Debugf("Getting name for group: %s", chatJID)
 
 		if dn := conversation.GetDisplayName(); dn != "" {
 			name = dn
@@ -1409,7 +1409,7 @@ func GetChatName(client *whatsmeow.Client, messageStore *MessageStore, jid types
 
 		logger.Debugf("Using group name: %s", name)
 	} else {
-		logger.Infof("Getting name for contact: %s", chatJID)
+		logger.Debugf("Getting name for contact: %s", chatJID)
 
 		contact, err := client.Store.Contacts.GetContact(context.Background(), jid)
 		if err == nil && contact.FullName != "" {
