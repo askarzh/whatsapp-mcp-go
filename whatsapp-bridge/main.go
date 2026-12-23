@@ -32,10 +32,8 @@ import (
 	"go.mau.fi/whatsmeow/socket"
 
 	_ "github.com/lib/pq"
-	"github.com/mdp/qrterminal"
 	_ "github.com/ncruces/go-sqlite3/driver"
 	_ "github.com/ncruces/go-sqlite3/embed"
-	qrcode "github.com/skip2/go-qrcode"
 
 	"bytes"
 
@@ -873,14 +871,8 @@ func (s waSender) Send(chat, text, media string) (string, time.Time, error) {
 	return sendWhatsAppMessage(s.client, chat, text, media)
 }
 
-type waPairer struct{ client *whatsmeow.Client }
-
-func (p waPairer) PairPhone(ctx context.Context, phone string) (string, error) {
-	return p.client.PairPhone(ctx, phone, true, whatsmeow.PairClientChrome, "Chrome (Linux)")
-}
-
 // Start a REST API server to expose the WhatsApp client functionality
-func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, cfg *config.Config, state *wastate.State) {
+func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, cfg *config.Config, state *wastate.State, pairer waPairer) {
 	apiMux := http.NewServeMux()
 
 	// Send message
@@ -1322,6 +1314,8 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, cfg *
 		_, _ = w.Write(png)
 	})
 
+	apiMux.HandleFunc("/auth/pairing-code", pairingCodeHandler(pairer))
+
 	// Authentication
 	protected := auth.JwtAuthMiddleware(cfg, apiMux)
 	http.Handle("/api/", http.StripPrefix("/api", protected))
@@ -1340,7 +1334,7 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, cfg *
 			},
 			Media:  waMedia{client, messageStore, cfg.MediaDownloadDir},
 			Sender: waSender{client},
-			Login:  newLoginFlow(state, waPairer{client}, cfg.PublicURL),
+			Login:  newLoginFlow(state, pairer, cfg.PublicURL),
 		}
 		http.Handle("/bridge/v1/", http.StripPrefix("/bridge/v1", newContractMux(deps)))
 		// The QR link's token is itself the secret, so these three ride the
@@ -2585,6 +2579,9 @@ func main() {
 				}
 			})
 
+		case *events.PairCodeRefresh:
+			slog.Warn("WhatsApp asked for a new pairing code; request one again")
+
 		case *events.Disconnected:
 			logger.Warnf("Disconnected from WhatsApp")
 			state.SetConnected(false)
@@ -2626,7 +2623,8 @@ func main() {
 
 	// REST server comes up first so /api/auth/status and /api/auth/pairing-qr
 	// are reachable during pairing. WhatsApp connect runs concurrently below.
-	startRESTServer(client, messageStore, cfg, state)
+	window := newPairingWindow(state, openWhatsAppPairing(client))
+	startRESTServer(client, messageStore, cfg, state, waPairer{client: client, window: window})
 
 	// Periodically refresh the WhatsApp Web client version so reconnects
 	// after transient drops use a current version string. Only the next
@@ -2652,38 +2650,8 @@ func main() {
 	// Pair / connect to WhatsApp in a goroutine so main can block on signals.
 	go func() {
 		if client.Store.ID == nil {
-			// Every exit from here (success, timeout, any other terminal
-			// event, or the channel simply closing) must stop offering a QR
-			// that no longer means anything: a stale PNG would keep the
-			// contract handing out a qr_link challenge to a dead page, and
-			// health would say "run the login flow" instead of "restart".
-			defer state.ClearPairingQR()
-			qrChan, _ := client.GetQRChannel(context.Background())
-			if err := client.Connect(); err != nil {
-				logger.Errorf("Failed to connect: %v", err)
-				return
-			}
-			for evt := range qrChan {
-				switch evt.Event {
-				case "code":
-					fmt.Println("\nScan this QR code with your WhatsApp app:")
-					qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, os.Stdout)
-					state.SetPairingQRCode(evt.Code)
-					if png, err := qrcode.Encode(evt.Code, qrcode.Medium, 256); err == nil {
-						state.SetPairingQRPNG(png)
-					} else {
-						slog.Warn("failed to encode pairing qr as png", "err", err)
-					}
-				case "success":
-					fmt.Println("\nSuccessfully connected and authenticated!")
-					return
-				default:
-					// timeout, err-client-outdated, err-scanned-without-multidevice,
-					// error, or anything else whatsmeow adds later: all of them
-					// end the pairing attempt without a session.
-					slog.Warn("pairing qr channel ended without a session", "event", evt.Event)
-					return
-				}
+			if _, err := window.EnsureOpen(context.Background()); err != nil {
+				logger.Errorf("Failed to open the pairing window: %v", err)
 			}
 		} else {
 			if err := client.Connect(); err != nil {

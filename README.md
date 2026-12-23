@@ -331,6 +331,7 @@ Claude can access the following tools to interact with WhatsApp:
 - **download_media**: Download media from a WhatsApp message and get the local file path
 - **get_login_status**: Check whether the bridge is connected and logged in to WhatsApp. Returns `{connected, logged_in, pairing_required}`.
 - **get_pairing_qr**: Fetch the WhatsApp pairing QR as a PNG image. Returns image content when pairing is required, or a text message when the bridge is already logged in. Useful for completing the initial device-link flow from inside an MCP-aware UI instead of from the terminal.
+- **get_pairing_code**: Get a code that links WhatsApp by phone number, without a QR scan. Input: `phone_number` in international format. On the phone, open Linked devices > Link a device > Link with phone number instead, and type the code. The bridge opens a new pairing attempt when the last one has expired, so no restart is necessary.
 
 ### Media Handling Features
 
