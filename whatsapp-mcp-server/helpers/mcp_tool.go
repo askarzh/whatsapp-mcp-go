@@ -95,6 +95,11 @@ func InitMcpTool() {
 		Description: "Fetch the WhatsApp pairing QR as a PNG image. Returns image content when pairing is required; returns a text message when the bridge is already logged in or pairing has not started.",
 	}, getPairingQrHandler)
 
+	mcp.AddTool[getPairingCodeInput, any](server, &mcp.Tool{
+		Name:        "get_pairing_code",
+		Description: "Get an 8-character code that links WhatsApp to the bridge without a QR scan. Use it when get_login_status shows logged_in false. The phone also gets a notification. The code works for less than 3 minutes, and WhatsApp limits how often a code can be requested, so ask only when the user has the phone ready.",
+	}, getPairingCodeHandler)
+
 	isHttp := strings.ToLower(ReadEnv("IS_HTTP", "false")) == "true" ||
 		strings.ToLower(ReadEnv("IS_HTTP", "0")) == "1"
 
@@ -199,6 +204,10 @@ type downloadMediaInput struct {
 type getLoginStatusInput struct{}
 
 type getPairingQrInput struct{}
+
+type getPairingCodeInput struct {
+	PhoneNumber string `json:"phone_number" jsonschema:"phone number of the WhatsApp account, in full international format, for example +77000000001"`
+}
 
 // defaultInt returns fallback when v is unset (zero) or nonsensical, standing in
 // for the schema defaults the struct tags could not express.
