@@ -70,6 +70,11 @@ func InitMcpTool() {
 		Description: "Send a text message to a person or group on WhatsApp. For groups use the group JID. To reply to a message with a quote, also give its quoted_message_id.",
 	}, sendMessageHandler)
 
+	mcp.AddTool[sendReactionInput, map[string]any](server, &mcp.Tool{
+		Name:        "send_reaction",
+		Description: "React to a WhatsApp message with an emoji, or remove your reaction. The other people in the chat see it.",
+	}, sendReactionHandler)
+
 	mcp.AddTool[sendFileInput, map[string]any](server, &mcp.Tool{
 		Name:        "send_file",
 		Description: "Send image, video, document or any file via WhatsApp.",

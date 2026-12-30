@@ -884,6 +884,10 @@ func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, cfg *
 		return err
 	}))
 
+	apiMux.HandleFunc("/react", reactionHandler(func(req ReactionRequest) error {
+		return sendReaction(context.Background(), client, messageStore, req.ChatJID, req.MessageID, *req.Emoji)
+	}))
+
 	// Handler for downloading media
 	apiMux.HandleFunc("/download", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

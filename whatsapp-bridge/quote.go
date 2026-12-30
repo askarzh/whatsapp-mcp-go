@@ -16,16 +16,16 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// errCannotQuote marks a reply that was not sent because the quoted message is
-// not usable. The caller can correct the request; a retry does not help.
-var errCannotQuote = errors.New("cannot quote message")
+// errUnusableMessage marks a reply or a reaction that was not sent because its
+// target cannot be used. The caller can correct the request; a retry does not help.
+var errUnusableMessage = errors.New("cannot use message")
 
 // shortestBareLinkedID is the length from which a sender stored as digits only
 // is a WhatsApp linked id. Phone numbers in this store are shorter.
 const shortestBareLinkedID = 14
 
-// quotedMessage is a stored message as a reply shows it.
-type quotedMessage struct {
+// targetMessage is a stored message that a reply quotes or a reaction marks.
+type targetMessage struct {
 	ID        string
 	Sender    string
 	Content   string
@@ -34,37 +34,37 @@ type quotedMessage struct {
 	IsFromMe  bool
 }
 
-// QuotedMessage reads a message of chatJID for a quote. The ID of an edit gives
-// the original message, always with its newest text. A deleted message is
-// refused, so that a quote never repeats text its author removed.
-func (store *MessageStore) QuotedMessage(chatJID, messageID string) (quotedMessage, error) {
+// TargetMessage reads a message of chatJID for a reply or a reaction. The ID of
+// an edit gives the original message, always with its newest text. A deleted
+// message is refused, so that a quote never repeats text its author removed.
+func (store *MessageStore) TargetMessage(chatJID, messageID string) (targetMessage, error) {
 	quoted, kind, original, err := store.quotedRow(chatJID, messageID)
 	if err != nil {
-		return quotedMessage{}, err
+		return targetMessage{}, err
 	}
 	if kind == "edit" {
 		if quoted, kind, _, err = store.quotedRow(chatJID, original); err != nil {
-			return quotedMessage{}, err
+			return targetMessage{}, err
 		}
 	}
 	if kind == "tombstone" {
-		return quotedMessage{}, fmt.Errorf("%w: %s is deleted", errCannotQuote, messageID)
+		return targetMessage{}, fmt.Errorf("%w: %s is deleted", errUnusableMessage, messageID)
 	}
 
 	rows, err := store.db.Query(fmt.Sprintf(
 		`SELECT kind, COALESCE(content, '') FROM messages WHERE chat_jid = %s AND edits = %s ORDER BY arrival_seq`,
 		placeholder(1), placeholder(2)), chatJID, quoted.ID)
 	if err != nil {
-		return quotedMessage{}, err
+		return targetMessage{}, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var revision, text string
 		if err := rows.Scan(&revision, &text); err != nil {
-			return quotedMessage{}, err
+			return targetMessage{}, err
 		}
 		if revision == "tombstone" {
-			return quotedMessage{}, fmt.Errorf("%w: %s is deleted", errCannotQuote, messageID)
+			return targetMessage{}, fmt.Errorf("%w: %s is deleted", errUnusableMessage, messageID)
 		}
 		if text != "" {
 			quoted.Content = text
@@ -73,24 +73,24 @@ func (store *MessageStore) QuotedMessage(chatJID, messageID string) (quotedMessa
 	return quoted, rows.Err()
 }
 
-func (store *MessageStore) quotedRow(chatJID, messageID string) (quoted quotedMessage, kind, edits string, err error) {
+func (store *MessageStore) quotedRow(chatJID, messageID string) (quoted targetMessage, kind, edits string, err error) {
 	err = store.db.QueryRow(fmt.Sprintf(
 		`SELECT id, COALESCE(sender, ''), COALESCE(content, ''), COALESCE(media_type, ''), COALESCE(filename, ''),
 		        is_from_me, COALESCE(kind, ''), COALESCE(edits, '')
 		 FROM messages WHERE chat_jid = %s AND id = %s`, placeholder(1), placeholder(2)), chatJID, messageID).
 		Scan(&quoted.ID, &quoted.Sender, &quoted.Content, &quoted.MediaType, &quoted.Filename, &quoted.IsFromMe, &kind, &edits)
 	if errors.Is(err, sql.ErrNoRows) {
-		err = fmt.Errorf("%w: %s is not stored for chat %s", errCannotQuote, messageID, chatJID)
+		err = fmt.Errorf("%w: %s is not stored for chat %s", errUnusableMessage, messageID, chatJID)
 	}
 	return quoted, kind, edits, err
 }
 
-// author returns the JID that WhatsApp shows as the writer of the quoted text.
-func (q quotedMessage) author(chat, owner types.JID) (types.JID, error) {
+// author returns the JID that WhatsApp shows as the writer of the message.
+func (q targetMessage) author(chat, owner types.JID) (types.JID, error) {
 	switch chat.Server {
 	case types.DefaultUserServer, types.HiddenUserServer, types.GroupServer:
 	default:
-		return types.JID{}, fmt.Errorf("%w: replies work only in direct chats and groups", errCannotQuote)
+		return types.JID{}, fmt.Errorf("%w: replies and reactions work only in direct chats and groups", errUnusableMessage)
 	}
 	if q.IsFromMe {
 		return owner.ToNonAD(), nil
@@ -99,12 +99,12 @@ func (q quotedMessage) author(chat, owner types.JID) (types.JID, error) {
 		return chat.ToNonAD(), nil
 	}
 	if q.Sender == "" || q.Sender == chat.User {
-		return types.JID{}, fmt.Errorf("%w: the author of %s is not known", errCannotQuote, q.ID)
+		return types.JID{}, fmt.Errorf("%w: the author of %s is not known", errUnusableMessage, q.ID)
 	}
 	if strings.Contains(q.Sender, "@") {
 		author, err := types.ParseJID(q.Sender)
 		if err != nil {
-			return types.JID{}, fmt.Errorf("%w: the author of %s is not valid", errCannotQuote, q.ID)
+			return types.JID{}, fmt.Errorf("%w: the author of %s is not valid", errUnusableMessage, q.ID)
 		}
 		return author.ToNonAD(), nil
 	}
@@ -114,7 +114,7 @@ func (q quotedMessage) author(chat, owner types.JID) (types.JID, error) {
 	return types.NewJID(q.Sender, types.DefaultUserServer), nil
 }
 
-func (q quotedMessage) contextInfo(author types.JID) *waE2E.ContextInfo {
+func (q targetMessage) contextInfo(author types.JID) *waE2E.ContextInfo {
 	original := &waE2E.Message{}
 	switch q.MediaType {
 	case "image":
@@ -149,22 +149,29 @@ func replyContext(ctx context.Context, client *whatsmeow.Client, store *MessageS
 	if messageID == "" {
 		return nil, nil
 	}
+	_, target, author, err := findTarget(ctx, client, store, recipient, messageID)
+	if err != nil {
+		return nil, err
+	}
+	return target.contextInfo(author), nil
+}
+
+// findTarget reads the message that a reply or a reaction is for, with its chat
+// and its author in the address form that the chat uses.
+func findTarget(ctx context.Context, client *whatsmeow.Client, store *MessageStore, recipient, messageID string) (chat types.JID, target targetMessage, author types.JID, err error) {
 	if !client.IsConnected() {
-		return nil, errors.New("not connected to WhatsApp")
+		return chat, target, author, errors.New("not connected to WhatsApp")
 	}
-	chat, err := parseRecipient(recipient)
-	if err != nil {
-		return nil, err
+	if chat, err = parseRecipient(recipient); err != nil {
+		return chat, target, author, err
 	}
-	quoted, err := store.QuotedMessage(chat.ToNonAD().String(), messageID)
-	if err != nil {
-		return nil, err
+	if target, err = store.TargetMessage(chat.ToNonAD().String(), messageID); err != nil {
+		return chat, target, author, err
 	}
-	author, err := quoted.author(chat, client.Store.GetJID())
-	if err != nil {
-		return nil, err
+	if author, err = target.author(chat, client.Store.GetJID()); err != nil {
+		return chat, target, author, err
 	}
-	return quoted.contextInfo(authorInChat(ctx, client, chat, author)), nil
+	return chat, target, authorInChat(ctx, client, chat, author), nil
 }
 
 // authorInChat gives the author in the address form that the chat uses. Groups
@@ -230,7 +237,7 @@ func sendHandler(mediaDirs []string, send func(SendMessageRequest) error) http.H
 		status, message := http.StatusOK, fmt.Sprintf("Message sent to %s", req.Recipient)
 		if err != nil {
 			status, message = http.StatusInternalServerError, err.Error()
-			if errors.Is(err, errCannotQuote) {
+			if errors.Is(err, errUnusableMessage) {
 				status = http.StatusBadRequest
 			}
 		}
