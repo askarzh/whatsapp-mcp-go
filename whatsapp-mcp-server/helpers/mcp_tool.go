@@ -67,7 +67,7 @@ func InitMcpTool() {
 
 	mcp.AddTool[sendMessageInput, map[string]any](server, &mcp.Tool{
 		Name:        "send_message",
-		Description: "Send a text message to a person or group on WhatsApp. For groups use the group JID.",
+		Description: "Send a text message to a person or group on WhatsApp. For groups use the group JID. To reply to a message with a quote, also give its quoted_message_id.",
 	}, sendMessageHandler)
 
 	mcp.AddTool[sendFileInput, map[string]any](server, &mcp.Tool{
@@ -182,8 +182,9 @@ type getLastInteractionInput struct {
 }
 
 type sendMessageInput struct {
-	Recipient string `json:"recipient" jsonschema:"description:Phone number (no +) or group JID like 123@g.us"`
-	Message   string `json:"message"`
+	Recipient       string `json:"recipient" jsonschema:"description:Phone number (no +) or group JID like 123@g.us"`
+	Message         string `json:"message"`
+	QuotedMessageID string `json:"quoted_message_id,omitempty" jsonschema:"ID of a message in the same chat to reply to with a quote. Message IDs are in the list_messages output. For a group, recipient must be the group JID."`
 }
 
 type sendFileInput struct {
@@ -281,6 +282,9 @@ func sendMessageHandler(
 	payload := map[string]any{
 		"recipient": in.Recipient,
 		"message":   in.Message,
+	}
+	if in.QuotedMessageID != "" {
+		payload["quoted_message_id"] = in.QuotedMessageID
 	}
 
 	data, err := callAPI(http.MethodPost, "/send", payload)

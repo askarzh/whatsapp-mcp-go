@@ -262,6 +262,8 @@ type SendMessageRequest struct {
 	Recipient string `json:"recipient"`
 	Message   string `json:"message"`
 	MediaPath string `json:"media_path,omitempty"`
+	// QuotedMessageID makes a text message a reply to this message of the same chat.
+	QuotedMessageID string `json:"quoted_message_id,omitempty"`
 }
 
 var clientVersionRegex = regexp.MustCompile(`"client_revision":(\d+),`)
@@ -300,26 +302,28 @@ func CustomGetLatestVersion(ctx context.Context, httpClient *http.Client) (*stor
 	}
 }
 
-// Function to send a WhatsApp message
-func sendWhatsAppMessage(client *whatsmeow.Client, recipient string, message string, mediaPath string) (id string, sentAt time.Time, err error) {
+// parseRecipient reads a JID, or a phone number, which means a direct chat.
+func parseRecipient(recipient string) (types.JID, error) {
+	if !strings.Contains(recipient, "@") {
+		return types.NewJID(recipient, types.DefaultUserServer), nil
+	}
+	jid, err := types.ParseJID(recipient)
+	if err != nil {
+		return types.JID{}, fmt.Errorf("error parsing JID: %v", err)
+	}
+	return jid, nil
+}
+
+// sendWhatsAppMessage sends a text or a media file. A text with reply set is
+// shown as an answer to the quoted message.
+func sendWhatsAppMessage(client *whatsmeow.Client, recipient string, message string, mediaPath string, reply *waE2E.ContextInfo) (id string, sentAt time.Time, err error) {
 	if !client.IsConnected() {
 		return "", time.Time{}, errors.New("not connected to WhatsApp")
 	}
 
-	var recipientJID types.JID
-
-	isJID := strings.Contains(recipient, "@")
-
-	if isJID {
-		recipientJID, err = types.ParseJID(recipient)
-		if err != nil {
-			return "", time.Time{}, fmt.Errorf("error parsing JID: %v", err)
-		}
-	} else {
-		recipientJID = types.JID{
-			User:   recipient,
-			Server: "s.whatsapp.net", // For personal chats
-		}
+	recipientJID, err := parseRecipient(recipient)
+	if err != nil {
+		return "", time.Time{}, err
 	}
 
 	msg := &waE2E.Message{}
@@ -439,7 +443,7 @@ func sendWhatsAppMessage(client *whatsmeow.Client, recipient string, message str
 			}
 		}
 	} else {
-		msg.Conversation = proto.String(message)
+		msg = textMessage(message, reply)
 	}
 
 	resp, err := client.SendMessage(context.Background(), recipientJID, msg)
@@ -864,66 +868,21 @@ func (m waMedia) Fetch(id, chat string) (string, error) {
 type waSender struct{ client *whatsmeow.Client }
 
 func (s waSender) Send(chat, text, media string) (string, time.Time, error) {
-	return sendWhatsAppMessage(s.client, chat, text, media)
+	return sendWhatsAppMessage(s.client, chat, text, media, nil)
 }
 
 // Start a REST API server to expose the WhatsApp client functionality
 func startRESTServer(client *whatsmeow.Client, messageStore *MessageStore, cfg *config.Config, state *wastate.State, pairer waPairer) {
 	apiMux := http.NewServeMux()
 
-	// Send message
-	apiMux.HandleFunc("/send", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-
-		var req SendMessageRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			http.Error(w, "Invalid request format", http.StatusBadRequest)
-			return
-		}
-
-		if req.Recipient == "" {
-			http.Error(w, "Recipient is required", http.StatusBadRequest)
-			return
-		}
-
-		if req.Message == "" && req.MediaPath == "" {
-			http.Error(w, "Message or media path is required", http.StatusBadRequest)
-			return
-		}
-
-		// The bridge reads the media file from its own filesystem; only
-		// allow paths inside the configured media directories so the API
-		// can't be used to exfiltrate arbitrary host files.
-		if req.MediaPath != "" {
-			if err := allowedMediaPath(cfg.MediaDirs, req.MediaPath); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-		}
-
-		slog.Info("received request to send message", "has_text", req.Message != "", "has_media", req.MediaPath != "")
-
-		_, _, err := sendWhatsAppMessage(client, req.Recipient, req.Message, req.MediaPath)
-		success := err == nil
-		message := fmt.Sprintf("Message sent to %s", req.Recipient)
+	apiMux.HandleFunc("/send", sendHandler(cfg.MediaDirs, func(req SendMessageRequest) error {
+		reply, err := replyContext(context.Background(), client, messageStore, req.Recipient, req.QuotedMessageID)
 		if err != nil {
-			message = err.Error()
+			return err
 		}
-		slog.Info("send request finished", "success", success)
-		w.Header().Set("Content-Type", "application/json")
-
-		if !success {
-			w.WriteHeader(http.StatusInternalServerError)
-		}
-
-		json.NewEncoder(w).Encode(SendMessageResponse{
-			Success: success,
-			Message: message,
-		})
-	})
+		_, _, err = sendWhatsAppMessage(client, req.Recipient, req.Message, req.MediaPath, reply)
+		return err
+	}))
 
 	// Handler for downloading media
 	apiMux.HandleFunc("/download", func(w http.ResponseWriter, r *http.Request) {
@@ -1738,7 +1697,7 @@ func (store *MessageStore) FormatMessage(msg MessageInteraction, showChatInfo bo
 		sb.WriteString(fmt.Sprintf("[%s] ", ts))
 	}
 
-	prefix := ""
+	prefix := fmt.Sprintf("[Message ID: %s - Chat JID: %s] ", msg.ID, msg.ChatJID)
 	if msg.MediaType != "" {
 		prefix = fmt.Sprintf("[%s - Message ID: %s - Chat JID: %s] ", msg.MediaType, msg.ID, msg.ChatJID)
 	}
