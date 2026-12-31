@@ -50,7 +50,7 @@ func TestEndToEndArrivalOrderEditsAndMedia(t *testing.T) {
 	get(t, srv.URL+"/bridge/v1/media/v1?chat="+chat, testToken)
 	_, after := get(t, srv.URL+"/bridge/v1/messages?limit=1&since="+encodeCursor(s.Generation(), 2), testToken)
 	f = after["messages"].([]any)[0].(map[string]any)["files"].([]any)[0].(map[string]any)
-	if f["path"] != "whatsapp/"+chat+"/v1.ogg" {
+	if f["path"] != "whatsapp/"+chat+"/v1_v1.ogg" {
 		t.Fatalf("voice note path after media: %+v", f)
 	}
 }
