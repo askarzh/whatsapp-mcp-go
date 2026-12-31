@@ -363,7 +363,7 @@ func (f *fakeMedia) Fetch(id, chat string) (string, error) {
 	if f.gone {
 		return "", errMediaGone
 	}
-	p := f.dir + "/" + chat + "/" + id + ".ogg"
+	p := f.dir + "/" + chat + "/" + id + "_" + plainMessageID(id) + ".ogg"
 	mustWriteT(p)
 	return p, nil
 }
@@ -393,7 +393,7 @@ func TestMediaIsIdempotentGoneIs410UnknownIs404AndIdIsPercentDecoded(t *testing.
 	_ = s.StoreMessage("v/1+", "c@s.whatsapp.net", "c", "", time.Now().UTC(), false, "audio", "v1.ogg", "u", []byte{1}, []byte{2}, []byte{3}, 4)
 	r1, a := get(t, srv.URL+"/bridge/v1/media/v%2F1%2B?chat=c@s.whatsapp.net", testToken)
 	r2, b := get(t, srv.URL+"/bridge/v1/media/v%2F1%2B?chat=c@s.whatsapp.net", testToken)
-	if r1.StatusCode != 200 || r2.StatusCode != 200 || a["path"] != b["path"] || a["path"] != "whatsapp/c@s.whatsapp.net/v/1+.ogg" {
+	if r1.StatusCode != 200 || r2.StatusCode != 200 || a["path"] != b["path"] || a["path"] != "whatsapp/c@s.whatsapp.net/v/1+_v_1_.ogg" {
 		t.Fatalf("%d %d %+v %+v", r1.StatusCode, r2.StatusCode, a, b)
 	}
 	if a["sha256"] != "02" || a["mime"] != "audio/ogg" {

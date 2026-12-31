@@ -129,9 +129,9 @@ func TestToContractMessageShapesFilesAndTimes(t *testing.T) {
 		t.Fatalf("pending file wrong: %+v", out.Files[0])
 	}
 	// once the file exists under the download dir, the path is relative to the shared root
-	mustWrite(t, dir+"/whatsapp/77000000001@s.whatsapp.net/audio_20260907_064011.ogg")
+	mustWrite(t, dir+"/whatsapp/77000000001@s.whatsapp.net/audio_20260907_064011_3AC2.ogg")
 	out = toContractMessage(m, "77000000009@s.whatsapp.net", dir, dir+"/whatsapp")
-	if out.Files[0].Path == nil || *out.Files[0].Path != "whatsapp/77000000001@s.whatsapp.net/audio_20260907_064011.ogg" || out.Files[0].Pending {
+	if out.Files[0].Path == nil || *out.Files[0].Path != "whatsapp/77000000001@s.whatsapp.net/audio_20260907_064011_3AC2.ogg" || out.Files[0].Pending {
 		t.Fatalf("present file wrong: %+v", out.Files[0])
 	}
 	if out.Files[0].Mime != "audio/ogg" {

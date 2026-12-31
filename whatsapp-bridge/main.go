@@ -755,7 +755,7 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 		return false, "", "", "", fmt.Errorf("failed to create chat directory: %v", err)
 	}
 
-	localPath, err = safeChildPath(chatDir, filename)
+	localPath, _, err = mediaPaths(chatDir, filename, messageID)
 	if err != nil {
 		return false, "", "", "", fmt.Errorf("%w: invalid media filename: %v", errMediaUnknown, err)
 	}
@@ -765,8 +765,12 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 		return false, "", "", "", fmt.Errorf("failed to get absolute path: %v", err)
 	}
 
-	if _, err := os.Stat(localPath); err == nil {
-		return true, mediaType, filename, absPath, nil
+	if cached, ok := cachedMedia(chatDir, filename, messageID, fileSHA256); ok {
+		absCached, err := filepath.Abs(cached)
+		if err != nil {
+			return false, "", "", "", fmt.Errorf("failed to get absolute path: %v", err)
+		}
+		return true, mediaType, filepath.Base(absCached), absCached, nil
 	}
 
 	if url == "" || len(mediaKey) == 0 || len(fileSHA256) == 0 || len(fileEncSHA256) == 0 || fileLength == 0 {
@@ -813,7 +817,7 @@ func downloadMedia(client *whatsmeow.Client, messageStore *MessageStore, message
 	}
 
 	slog.Info("successfully downloaded media", "media_type", mediaType, "bytes", len(mediaData))
-	return true, mediaType, filename, absPath, nil
+	return true, mediaType, filepath.Base(absPath), absPath, nil
 }
 
 // classifyDownloadErr says how Mindet should treat a client.Download

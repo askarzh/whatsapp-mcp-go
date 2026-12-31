@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/hex"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -162,8 +161,7 @@ func toContractMessage(m ArrivedMessage, ownerJID, sharedRoot, downloadDir strin
 		// pending, with no path. Emitting nothing would make the file
 		// invisible to Mindet, and therefore unaskable — /media can still
 		// fetch it by message id.
-		abs := filepath.Join(downloadDir, m.ChatJID, m.Filename)
-		if _, err := os.Stat(abs); err == nil && m.Filename != "" {
+		if abs, ok := cachedMedia(filepath.Join(downloadDir, m.ChatJID), m.Filename, m.ID, m.FileSHA256); ok {
 			if rel, err := filepath.Rel(sharedRoot, abs); err == nil && !strings.HasPrefix(rel, "..") {
 				f.Path = &rel
 				f.Pending = false
